@@ -1,0 +1,39 @@
+name: Issue assignment
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  assign:
+    if: >-
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      (startsWith(github.event.comment.body, '/assign') ||
+       startsWith(github.event.comment.body, '/unassign'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Handle command
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          WHO: ${{ github.event.comment.user.login }}
+          BODY: ${{ github.event.comment.body }}
+        run: |
+          read -r cmd _ <<< "${BODY//$'\r'/}" || true
+          case "$cmd" in
+            /assign)
+              current=$(gh issue view "$ISSUE" -R "$REPO" --json assignees --jq '[.assignees[].login] | join(", ")')
+              if [ -n "$current" ]; then
+                gh issue comment "$ISSUE" -R "$REPO" --body "@$WHO this issue is already assigned to $current."
+              else
+                gh issue edit "$ISSUE" -R "$REPO" --add-assignee "$WHO"
+              fi
+              ;;
+            /unassign)
+              gh issue edit "$ISSUE" -R "$REPO" --remove-assignee "$WHO"
+              ;;
+          esac
